@@ -147,6 +147,7 @@ activeWorkoutId
 ```
 
 - Speicherung in IndexedDB (mehr Platz, auch für Fotos), mit localStorage als Ausweichlösung.
+- **Sync:** Supabase-Projekt „Productivity System“ (eu-central-1), das später auch die anderen Teile des Produktivitätssystems aufnimmt. Die Gym-App nutzt die Tabelle `training_state` (ein JSON-Zustand pro Nutzer). Login mit E-Mail und Passwort, Row Level Security: jeder Nutzer sieht nur seine eigenen Daten. Zusammenführung pro Eintrag über Zeitstempel, Löschungen über Tombstones.
 - Export/Import: eine JSON-Datei mit allem.
 
 ## 8. Technik
