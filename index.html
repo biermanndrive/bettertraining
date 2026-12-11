@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B0B0D">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Training">
+<meta name="format-detection" content="telephone=no">
+<title>Better Training</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main id="view" aria-live="polite"></main>
+<nav id="tabbar" class="tabbar" aria-label="Hauptnavigation"></nav>
+<div id="sheet"></div>
+<div id="dialog"></div>
+<div id="toast" class="toast hidden" role="status"></div>
+<datalist id="stretch-list">
+  <option value="Brust an der Wand"><option value="Schulter über Kreuz"><option value="Trizeps über Kopf"><option value="Latissimus am Rack">
+  <option value="Hüftbeuger im Ausfallschritt"><option value="Beinbeuger im Sitzen"><option value="Quadrizeps im Stand"><option value="Waden an der Wand">
+</datalist>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="exercises.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

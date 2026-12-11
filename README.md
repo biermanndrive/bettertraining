@@ -6,10 +6,19 @@ Eigene Gym-Tracking-Web-App fürs iPhone. Dunkles Design mit roter Akzentfarbe i
 
 - [x] Spezifikation Version 1: [`docs/spezifikation.md`](docs/spezifikation.md)
 - [x] Designvorschau (Home, Neues Training, Laufendes Training, Progress): in Claude Design
-- [ ] Version 1 programmieren
-- [ ] GitHub Pages aktivieren und auf dem iPhone installieren
+- [x] Version 1
+- App: https://biermanndrive.github.io/bettertraining/
 
-## Aufbau (geplant)
+## Installieren auf dem iPhone
 
-- `index.html`: die App selbst, ohne Server, Daten lokal auf dem Gerät (IndexedDB)
-- Backup über Export/Import als JSON-Datei
+1. Die App-Adresse in Safari öffnen.
+2. Teilen → „Zum Home-Bildschirm“.
+3. Ab dann nur noch über das Icon öffnen. Die App auf dem Home-Bildschirm hat ihren eigenen Speicher, getrennt von Safari.
+
+## Aufbau
+
+- `index.html`, `styles.css`, `app.js`: die App, ohne eigenen Server
+- `exercises.js`: Startbibliothek mit gängigen Übungen
+- `config.js`: öffentliche Verbindung zu Supabase (Projekt „Productivity System“, Tabelle `training_state`)
+- Daten liegen lokal (IndexedDB). Nach dem Login in den Einstellungen werden sie mit Supabase synchronisiert. Row Level Security sorgt dafür, dass jeder Nutzer nur seine eigenen Daten sieht.
+- Backup zusätzlich über Export/Import als JSON-Datei
