@@ -198,4 +198,12 @@ Details und Begründung: [Design Trainingsansicht-Umbau](superpowers/specs/2026-
 - **Pause:** erscheint nach dem Satz-Haken, mit Anhalten/Weiter, Neu und Abbrechen. Angehaltene Zeit zählt nicht mit. Zustand liegt als `rest` im Training.
 - **Tags und Notiz pro Übung:** Tags als Chips unter dem Übungsnamen, Übungsnotiz als einzeilige, aufklappbare Zeile (`note` am Block).
 - **Auto-Sprung und Auto-Haken:** Zweistellige Zahl in Wdh springt zum nächsten Feld. Sind alle Felder eines Satzes gefüllt, wird er nach 1,2 s automatisch abgehakt. Schalter `autoNext` in den Einstellungen, standardmäßig an.
-- Veröffentlichung 2 (Maschine als eigener Eintrag, Menü Maschine/Übung, Feldtypen, Uhrzeit zwischen Übungen) steht noch aus.
+
+## 13. Änderungen vom 18.12.2026 (Veröffentlichung 2: Maschinen)
+
+- **Anmeldung beim Start:** Ohne Anmeldung zeigt die App zuerst nur den Anmeldebildschirm („Ohne Anmeldung weiter“ als Notausgang). Jede Änderung wird nach etwa 1,5 s mit Supabase abgeglichen, auch beim Schließen der App und nach Trainingsende. Bei Fehlern wiederholt sich der Versuch alle 20 s und sobald wieder Netz da ist.
+- **Maschine als eigener Eintrag** (`machines`: `id, name, no, fields[{name, type, options[]}], lastSettings{}`). Eine Übung verweist per `machineId` darauf. Feldtypen: `num` (Zahl), `choice` (Auswahl, z. B. S/M/L), `text`, `na` (nicht zutreffend).
+- **Migration:** Bisherige `machineNo` und `settingFields` einer Übung werden beim Laden einmalig zu einer Maschine mit fester Kennung `m-<Übungs-ID>`. Beinbeuger und Beinstrecker: „Beinpolster“ als Auswahl S/M/L, beim Beinbeuger zusätzlich „Sitzpolster“ als nicht zutreffend. Alte Felder bleiben in den Daten erhalten.
+- **Menü** (Zahnrad in der Kopfzeile oder Zeile unter dem Übungsnamen): Fenster „Maschine“ mit Startwert für die Sätze, Maschinenauswahl und allen Einstellungen, Fenster „Übung“ mit Beschreibung, Vorschlag und den letzten fünf Einheiten. Der Startwert füllt leere, noch nicht abgehakte Sätze.
+- **Uhrzeit zwischen den Blöcken:** Trennzeile mit Startzeit und Abstand zum letzten Satz davor.
+- Einstellungen lassen sich auch beim Bearbeiten vergangener Trainings nachtragen.

@@ -225,3 +225,17 @@ details.cues p { margin: 8px 0 0; font-size: 14px; color: #D4D4D8; }
 
 .warn-banner { display: block; width: 100%; text-align: left; padding: 12px 14px; margin: 0 0 12px; border-radius: 16px; background: rgba(255,159,67,0.14); border: 1px solid rgba(255,159,67,0.45); color: #FFD3A3; font-size: 14px; }
 .warn-banner .b { color: #FFB86B; }
+
+/* Maschine und Übung */
+.mach-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 2px; margin-top: 4px; background: none; border: 0; color: var(--muted); font-size: 13px; text-align: left; }
+.mach-row .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stamp { display: flex; align-items: center; gap: 10px; margin: 4px 0 10px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.stamp::before, .stamp::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.mrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
+.mrow:last-child { border-bottom: 0; }
+.mrow.col { flex-direction: column; align-items: flex-start; gap: 8px; }
+.mini-inp { width: 120px; min-height: 38px; text-align: center; }
+.ftable { display: flex; flex-direction: column; gap: 10px; margin-bottom: 10px; }
+.frow { display: grid; grid-template-columns: 1fr 120px 38px; gap: 8px; align-items: center; }
+.t-head.slim .row.between { flex-wrap: nowrap; }
+.t-head.slim [data-t=counts] { overflow: hidden; text-overflow: ellipsis; min-width: 0; }

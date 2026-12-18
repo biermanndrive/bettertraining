@@ -31,6 +31,7 @@ const TAGS = ['Normal', 'Aufwärmen', 'Power', 'All-Out'];
 const UNITS = { kg: { l: 'kg', name: 'kg gesamt' }, kgh: { l: 'kg/Hantel', name: 'kg pro Hantel' }, stufe: { l: 'Stufe', name: 'Stufe' }, bw: { l: '+kg', name: 'Körpergewicht + Zusatz' } };
 const CARDIO = ['Laufband', 'Fahrrad', 'Crosstrainer', 'Rudergerät', 'Stepper'];
 const BREAKS = ['Toilettenpause', 'Trinken', 'Gespräch', 'Handy', 'Sonstiges'];
+const FT = { num: 'Zahl', choice: 'Auswahl', text: 'Text', na: 'nicht zutreffend' };
 const DISTRACT = ['Handy', 'Sonstiges', 'In Gedanken', 'Keine'];
 const SORE = ['In Ordnung', 'Leicht', 'Stark'];
 
@@ -63,14 +64,14 @@ function normEx(e) {
     id: e.id || uid(), name: e.name || 'Übung', category: e.category || 'Sonstiges',
     primary: e.primary || [], secondary: e.secondary || [], description: e.description || '', cues: e.cues || '',
     machineNo: e.machineNo || '', unit: e.unit || 'kg', dir: e.dir || 'up', unilateral: !!e.unilateral,
-    settingFields: e.settingFields || [], lastSettings: e.lastSettings || {},
+    settingFields: e.settingFields || [], lastSettings: e.lastSettings || {}, machineId: e.machineId || '',
     repMin: e.repMin || 8, repMax: e.repMax || 12, step: e.step || 2.5, needsInfo: !!e.needsInfo,
     ...(e.u ? { u: e.u, _h: e._h } : {})
   };
 }
 const seedExercises = () => (window.SEED_EXERCISES || []).map((e) => normEx({ ...e, id: 'seed-' + slug(e.name) }));
 function freshState() {
-  return { v: 1, settings: { pauseSec: 120, wakeLock: true, autoNext: true, lastExportAt: 0 }, settingsU: 0, exercises: seedExercises(), workouts: [], body: [], activeWorkoutId: null, activeU: 0, deleted: {} };
+  return { v: 1, settings: { pauseSec: 120, wakeLock: true, autoNext: true, lastExportAt: 0 }, settingsU: 0, exercises: seedExercises(), machines: [], workouts: [], body: [], activeWorkoutId: null, activeU: 0, deleted: {} };
 }
 function upgrade(s) {
   const f = freshState();
@@ -79,13 +80,40 @@ function upgrade(s) {
   const have = new Set(s.exercises.map((e) => e.id));
   for (const e of f.exercises) if (!have.has(e.id) && !s.deleted[e.id]) s.exercises.push(e);
   s.exercises = s.exercises.map(normEx);
+  migrateMachines(s);
   return s;
 }
+function normMachine(m) {
+  return { id: m.id || uid(), name: m.name || 'Maschine', no: m.no || '', fields: (m.fields || []).map((f) => ({ name: f.name || '', type: FT[f.type] ? f.type : 'num', options: f.options || [] })), lastSettings: m.lastSettings || {}, ...(m.u ? { u: m.u, _h: m._h } : {}) };
+}
+/* Bisherige Einstellungsfelder und Gerätenummern der Übungen werden einmalig zu eigenen Maschinen. Die Kennung ist fest, damit mehrere Geräte dieselbe Maschine bilden. */
+function migrateMachines(s) {
+  s.machines = (s.machines || []).map(normMachine);
+  const have = new Set(s.machines.map((m) => m.id));
+  for (const e of s.exercises) {
+    if (e.machineId) continue;
+    const fl = e.settingFields || [];
+    if (!e.machineNo && !fl.length) continue;
+    const id = 'm-' + e.id;
+    if ((s.deleted || {})[id]) continue;
+    if (!have.has(id)) {
+      const fields = fl.map((f) => (/polster/i.test(f) && /beinbeug|beinstreck/i.test(e.name) ? { name: f, type: 'choice', options: ['S', 'M', 'L'] } : { name: f, type: 'num' }));
+      if (/beinbeug/i.test(e.name)) fields.push({ name: 'Sitzpolster', type: 'na' });
+      s.machines.push(normMachine({ id, name: e.name, no: e.machineNo, fields, lastSettings: e.lastSettings }));
+      have.add(id);
+    }
+    e.machineId = id;
+  }
+}
+const mById = (id) => (id ? S.machines.find((m) => m.id === id) : null);
+const machNo = (e) => { const m = mById(e.machineId); return (m && m.no) || e.machineNo || ''; };
+function remember(b, k, v) { const ex = exById(b.exerciseId); if (!ex) return; (mById(ex.machineId) || ex).lastSettings[k] = v; }
+function rememberAll(b) { for (const [k, v] of Object.entries(b.settings || {})) if (v !== '') remember(b, k, v); }
 
 /* Jede Änderung an einem Eintrag bekommt einen Zeitstempel – darüber wird beim Sync zusammengeführt. */
 function stamp() {
   const t = now();
-  for (const c of ['exercises', 'workouts', 'body']) {
+  for (const c of ['exercises', 'machines', 'workouts', 'body']) {
     for (const it of S[c]) {
       const { u, _h, ...rest } = it;
       const h = hash(JSON.stringify(rest));
@@ -100,7 +128,7 @@ function merge(L, R) {
   const del = { ...(R.deleted || {}) };
   for (const [k, v] of Object.entries(L.deleted || {})) del[k] = Math.max(del[k] || 0, v);
   const out = { ...L, deleted: del };
-  for (const c of ['exercises', 'workouts', 'body']) {
+  for (const c of ['exercises', 'machines', 'workouts', 'body']) {
     const m = new Map();
     for (const it of R[c] || []) m.set(it.id, it);
     for (const it of L[c] || []) { const o = m.get(it.id); if (!o || (it.u || 0) >= (o.u || 0)) m.set(it.id, it); }
@@ -109,6 +137,7 @@ function merge(L, R) {
   if ((R.settingsU || 0) > (L.settingsU || 0)) { out.settings = { ...L.settings, ...R.settings }; out.settingsU = R.settingsU; out._sh = hash(JSON.stringify(out.settings)); }
   if ((R.activeU || 0) > (L.activeU || 0)) { out.activeWorkoutId = R.activeWorkoutId; out.activeU = R.activeU; out._aid = R.activeWorkoutId; }
   out.exercises = out.exercises.map(normEx);
+  migrateMachines(out);
   out.workouts.sort((a, b) => a.startAt - b.startAt);
   return out;
 }
@@ -272,7 +301,7 @@ function counts(w) {
   for (const b of w.blocks) if (b.type === 'exercise') { ex++; const e = exById(b.exerciseId); sets += b.sets.filter((s) => setDone(s, e)).length; }
   return { ex, sets };
 }
-const countsText = (w) => { const c = counts(w); return 'ab ' + fmtTime(w.startAt) + (w.category && w.category !== 'Frei' ? ' · ' + w.category : '') + ' · ' + c.ex + ' Üb · ' + c.sets + ' Sätze'; };
+const countsText = (w) => { const c = counts(w); return fmtTime(w.startAt) + (w.category && w.category !== 'Frei' ? ' · ' + w.category : '') + ' · ' + c.ex + ' Üb · ' + c.sets + ' Sätze'; };
 function volume(w) {
   let v = 0;
   for (const b of w.blocks) {
@@ -404,7 +433,7 @@ function viewTraining() {
     h += `<header class="t-head slim">
       <div class="row between" style="gap:10px"><button type="button" class="t-time" data-a="goal" aria-expanded="${UI.showGoal}" aria-label="Zielzeit ein- oder ausblenden"><span class="mid-time" data-t="total">0:00</span></button>
       <p class="small muted grow" style="margin:0;text-align:center" data-t="counts">${esc(countsText(w))}</p>
-      <button type="button" class="icon-btn sm" data-a="sheet" data-s="pause" aria-label="Pausenzeit einstellen">${I.sliders()}</button></div>
+      <div class="row" style="gap:6px"><button type="button" class="icon-btn sm" data-a="menu" aria-label="Maschine und Übung">${I.gear(18)}</button><button type="button" class="icon-btn sm" data-a="sheet" data-s="pause" aria-label="Pausenzeit einstellen">${I.sliders()}</button></div></div>
       ${UI.showGoal ? `<div><div class="row between tiny muted" style="margin-bottom:6px"><span>Ziel ${w.targetMin} min</span><span data-t="left"></span></div><div class="bar" data-t="goalbar"><i></i></div></div>` : ''}
       ${rest ? `<div class="pause idle" data-t="pausebox"><span class="accent">${I.timer()}</span><div class="grow"><div class="row between" style="align-items:baseline"><span class="small b accent" data-t="pauselbl">Pause</span>
       <span class="num"><span class="b" style="font-size:18px" data-t="pause">–</span><span class="small muted"> / ${fmtDur(S.settings.pauseSec * 1000)}</span></span></div><div class="bar"><i data-t="pausebar"></i></div></div></div>
@@ -413,7 +442,8 @@ function viewTraining() {
   }
   if (!w.blocks.length) h += `<p class="empty">Noch nichts eingetragen. Tippe auf „+“, um eine Übung, Cardio, Dehnen oder eine Pause hinzuzufügen.</p>`;
   const last = w.blocks[w.blocks.length - 1];
-  for (const b of w.blocks) h += viewBlock(w, b, UI.open[b.id] ?? b === last);
+  let prevB = null;
+  for (const b of w.blocks) { if (prevB) h += stampRow(prevB, b); h += viewBlock(w, b, UI.open[b.id] ?? b === last); prevB = b; }
   h += `<button type="button" class="plus-big" data-a="add" aria-label="Block hinzufügen" style="color:#fff">${I.plus(30)}</button><div class="plus-cap">Block hinzufügen</div>`;
   if (!edit) h += `<button type="button" class="btn outline block" data-a="sheet" data-s="end" style="margin-top:6px">Training beenden</button>`;
   return h;
@@ -425,6 +455,22 @@ function blockHead(b, icon, done, title, sub, right) {
     <span class="grow"><span class="b" style="display:block;font-size:15px">${title}</span><span class="small muted">${sub}</span></span>${right || ''}</button>`;
 }
 
+function machineSummary(b, ex) {
+  const m = mById(ex.machineId), parts = [];
+  if (m) {
+    if (m.no) parts.push('Gerät ' + m.no);
+    for (const f of m.fields) { if (f.type === 'na') continue; const v = (b.settings || {})[f.name]; if (v !== undefined && v !== '') parts.push(f.name + ' ' + v); }
+  }
+  return parts.join(' · ') || (m ? m.name : 'Maschine und Übung');
+}
+function blockEnd(b) { let t = 0; if (b.type === 'exercise') for (const x of b.sets) if (x.doneAt) t = Math.max(t, x.doneAt); if (b.endAt) t = Math.max(t, b.endAt); return t; }
+function stampRow(p, b) { const e = blockEnd(p); return `<div class="stamp"><span>${fmtTime(b.startAt)}${e && b.startAt > e ? ' · ' + fmtDur(b.startAt - e) + ' nach dem letzten Satz' : ''}</span></div>`; }
+function curExBlock() {
+  const w = curW(); if (!w) return null;
+  const last = w.blocks[w.blocks.length - 1];
+  const exs = w.blocks.filter((x) => x.type === 'exercise');
+  return [...exs].reverse().find((x) => UI.open[x.id] ?? x === last) || exs[exs.length - 1] || null;
+}
 function viewBlock(w, b, open) {
   const time = `<span class="tiny muted">${fmtTime(b.startAt)}</span>`;
   if (b.type === 'exercise') {
@@ -439,12 +485,7 @@ function viewBlock(w, b, open) {
         <span class="grow"><span class="row" style="gap:8px"><span style="width:3px;height:16px;border-radius:2px;background:var(--accent);flex-shrink:0"></span><span class="ex-name">${esc(blockName(b))}</span></span>
         <span class="tiny muted" style="display:block;margin:3px 0 0 11px">${esc([ex.primary.join(', '), ex.secondary.join(', ')].filter(Boolean).join(' · ') || ex.category)}</span></span>
         ${time}</button>`;
-    // Gerät und Einstellungen
-    const fields = ex.settingFields || [];
-    if (ex.machineNo || fields.length) {
-      h += `<div class="settings-row">${ex.machineNo ? `<span class="tag">Gerät ${esc(ex.machineNo)}</span>` : ''}
-        ${fields.map((f) => `<label class="mini">${esc(f)}<input type="text" inputmode="decimal" data-in="bset" data-b="${b.id}" data-k="${esc(f)}" value="${esc((b.settings || {})[f] ?? '')}" placeholder="–"></label>`).join('')}</div>`;
-    }
+    h += `<button type="button" class="mach-row" data-a="menu" data-b="${b.id}">${I.sliders(16)}<span class="grow">${esc(machineSummary(b, ex))}</span>${I.chev(12)}</button>`;
     h += `<div class="chips tagrow" role="group" aria-label="Kennzeichnung">${TAGS.map((t) => `<button type="button" class="chip sm" data-a="btagc" data-b="${b.id}" data-v="${t}" aria-pressed="${b.tag === t}">${t}</button>`).join('')}</div>`;
     h += UI.noteOpen[b.id] ? `<textarea class="inp" data-in="b" data-b="${b.id}" data-k="note" placeholder="Notiz zur Übung">${esc(b.note || '')}</textarea>` : `<button type="button" class="bnote" data-a="bnote" data-b="${b.id}">${b.note ? esc(b.note) : '+ Notiz zur Übung'}</button>`;
     if (ex.cues) h += `<details class="cues"><summary>Worauf achten ${I.chev(12)}</summary><p>${esc(ex.cues)}</p></details>`;
@@ -741,18 +782,55 @@ const SHEETS = {
     return sheetWrap(s.id ? 'Übung bearbeiten' : 'Neue Übung', `
       ${d.needsInfo ? '<div class="warn">Diese Übung wurde im Training neu angelegt. Ergänze Muskeln, Einheit und Hinweise.</div>' : ''}
       ${txt('name', 'Name', 'z. B. Bankdrücken (Langhantel)')}
-      <div class="grid2"><label class="f">Kategorie${sel('category', LIB_CATS.map((c) => [c, c]))}</label>${txt('machineNo', 'Gerätenummer', 'optional', 'numeric')}</div>
+      <div class="grid2"><label class="f">Kategorie${sel('category', LIB_CATS.map((c) => [c, c]))}</label><label class="f">Maschine${sel('machineId', [['', 'Keine'], ...S.machines.map((m) => [m.id, (m.no ? m.no + ' · ' : '') + m.name])])}</label></div>
       ${txt('primary', 'Hauptmuskeln (mit Komma trennen)', 'Brust')}
       ${txt('secondary', 'Hilfsmuskeln', 'Trizeps, Schulter vorne')}
       <div class="grid2"><label class="f">Einheit${sel('unit', Object.entries(UNITS).map(([k, u]) => [k, u.name]))}</label>
       <label class="f">Fortschritt${sel('dir', [['up', 'Mehr ist besser'], ['down', 'Weniger ist besser']])}</label></div>
       <div class="grid3">${txt('repMin', 'Wdh von', '8', 'numeric')}${txt('repMax', 'Wdh bis', '12', 'numeric')}${txt('step', 'Steigerung', '2,5', 'decimal')}</div>
       <label class="list-row" style="border:0"><span>Einseitig (links und rechts getrennt)</span><input type="checkbox" data-in="edchk" data-k="unilateral" ${d.unilateral ? 'checked' : ''}></label>
-      ${txt('settingFields', 'Einstellungen am Gerät (mit Komma trennen)', 'Sitzhöhe, Rückenlehne')}
       <label class="f">Beschreibung<textarea class="inp" data-in="ed" data-k="description" placeholder="Kurz, worum es geht">${esc(d.description)}</textarea></label>
       <label class="f">Worauf achten<textarea class="inp" data-in="ed" data-k="cues" placeholder="Technik-Hinweise">${esc(d.cues)}</textarea></label>
       <button type="button" class="btn primary block" data-a="exsave">Speichern</button>
       ${s.id ? '<button type="button" class="btn danger block" data-a="exdel">Übung löschen</button>' : ''}`, { back: s.from === 'library' ? 'tolibrary' : null });
+  },
+  menu(s) {
+    const b = findBlock(s.bid); if (!b) return '';
+    const w = curW(), ex = exById(b.exerciseId) || normEx({ name: b.name }), m = mById(ex.machineId);
+    let body = segBtns(['Maschine', 'Übung'], s.tab === 'exercise' ? 'Übung' : 'Maschine', 'menutab');
+    if (s.tab === 'exercise') {
+      const sug = UI.editId ? null : suggest(ex, w.id), hist = history(ex.id, w.id).slice(0, 5);
+      body += `<div class="list-group" style="padding:12px 14px"><div class="b">${esc(ex.name)}</div><div class="small muted">${esc([ex.category, ex.primary.join(', '), ex.secondary.join(', ')].filter(Boolean).join(' · '))}</div>${ex.description ? `<div class="small" style="margin-top:6px">${esc(ex.description)}</div>` : ''}</div>`;
+      if (sug) body += `<div class="sugg"><span class="accent" style="margin-top:1px">${I.trend()}</span><div><div class="t">${esc(sug.t)}</div>${sug.s ? `<div class="s">${esc(sug.s)}</div>` : ''}</div></div>`;
+      body += hist.length ? `<div><h3 class="sec-t">Letzte Einheiten</h3><div class="list-group" style="padding:2px 14px">${hist.map(({ w: ww, b: bb }) => `<div class="mrow col"><span class="tiny muted">${esc(fmtDate(ww.startAt))}</span><span class="small">${esc(blockSummary(bb))}</span></div>`).join('')}</div></div>` : '<p class="small muted" style="margin:0">Noch keine früheren Einheiten.</p>';
+      if (exById(ex.id)) body += `<button type="button" class="btn block" data-a="exedit" data-id="${ex.id}">Übung bearbeiten</button>`;
+    } else {
+      body += `<label class="f">${esc(unitL(ex))} · Startwert für die Sätze<input class="inp" type="text" inputmode="decimal" data-in="bstart" data-b="${b.id}" value="${esc(b.start ?? '')}" placeholder="–"></label>
+        <label class="f">Maschine<select class="inp" data-in="machpick" data-b="${b.id}"><option value="">Keine</option>${S.machines.map((mm) => `<option value="${esc(mm.id)}" ${m && m.id === mm.id ? 'selected' : ''}>${esc((mm.no ? mm.no + ' · ' : '') + mm.name)}</option>`).join('')}<option value="__new">+ Neue Maschine …</option></select></label>`;
+      if (m) {
+        body += `<div class="list-group" style="padding:2px 14px">${m.fields.map((f) => {
+          const v = (b.settings || {})[f.name] ?? '';
+          if (f.type === 'na') return `<div class="mrow"><span>${esc(f.name)}</span><span class="muted small">nicht zutreffend</span></div>`;
+          if (f.type === 'choice') return `<div class="mrow col"><span>${esc(f.name)}</span><div class="chips">${f.options.map((o) => `<button type="button" class="chip" data-a="bsetc" data-b="${b.id}" data-k="${esc(f.name)}" data-v="${esc(o)}" aria-pressed="${v === o}">${esc(o)}</button>`).join('')}</div></div>`;
+          return `<label class="mrow"><span>${esc(f.name)}</span><input class="inp mini-inp" type="text" inputmode="${f.type === 'num' ? 'decimal' : 'text'}" data-in="bset" data-b="${b.id}" data-k="${esc(f.name)}" value="${esc(v)}" placeholder="–"></label>`;
+        }).join('') || '<p class="small muted">Diese Maschine hat noch keine Einstellungen.</p>'}</div>
+          <button type="button" class="btn block" data-a="machedit" data-id="${m.id}">Maschine bearbeiten</button>`;
+      }
+    }
+    return sheetWrap(blockName(b), body);
+  },
+  machedit(s) {
+    const d = s.draft;
+    const rows = d.fields.map((f, i) => `<div class="frow"><input class="inp" type="text" data-in="mf" data-i="${i}" data-k="name" value="${esc(f.name)}" placeholder="z. B. Sitzhöhe">
+      <select class="inp" data-in="mf" data-i="${i}" data-k="type">${Object.entries(FT).map(([k, l]) => `<option value="${k}" ${f.type === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <button type="button" class="icon-btn sm" data-a="mfdel" data-i="${i}" aria-label="Einstellung entfernen">${I.close()}</button>
+      ${f.type === 'choice' ? `<input class="inp" style="grid-column:1/-1" type="text" data-in="mf" data-i="${i}" data-k="options" value="${esc(f.options)}" placeholder="Optionen mit Komma, z. B. S, M, L">` : ''}</div>`).join('');
+    return sheetWrap(s.id ? 'Maschine bearbeiten' : 'Neue Maschine', `
+      <label class="f">Name<input class="inp" type="text" data-in="md" data-k="name" value="${esc(d.name)}"></label>
+      <label class="f">Gerätenummer<input class="inp" type="text" inputmode="numeric" data-in="md" data-k="no" value="${esc(d.no)}" placeholder="optional"></label>
+      <div><h3 class="sec-t">Einstellungen</h3><div class="ftable">${rows || '<p class="small muted" style="margin:0 0 8px">Noch keine Einstellungen.</p>'}</div><button type="button" class="add-dashed" data-a="mfadd">+ Einstellung</button></div>
+      <button type="button" class="btn primary block" data-a="machsave">Speichern</button>
+      ${s.id ? '<button type="button" class="btn danger block" data-a="machdel">Maschine löschen</button>' : ''}`, { back: 'machback' });
   },
   add(s) {
     let inner;
@@ -779,7 +857,7 @@ function libList(q) {
   for (const c of LIB_CATS) {
     const list = S.exercises.filter((e) => e.category === c && (!ql || e.name.toLowerCase().includes(ql))).sort((a, b) => a.name.localeCompare(b.name, 'de'));
     if (!list.length) continue;
-    h += `<h3 class="sec-t" style="margin-top:14px">${c}</h3><div class="list-group">${list.map((e) => `<button type="button" class="pick" data-a="exedit" data-id="${e.id}" data-from="library"><span><span class="b">${esc(e.name)}</span><span class="tiny muted" style="display:block">${esc(e.primary.join(', ') || 'Muskeln fehlen')}${e.machineNo ? ' · Gerät ' + esc(e.machineNo) : ''}${e.needsInfo ? ' · <b class="accent">nachtragen</b>' : ''}</span></span>${I.chev()}</button>`).join('')}</div>`;
+    h += `<h3 class="sec-t" style="margin-top:14px">${c}</h3><div class="list-group">${list.map((e) => `<button type="button" class="pick" data-a="exedit" data-id="${e.id}" data-from="library"><span><span class="b">${esc(e.name)}</span><span class="tiny muted" style="display:block">${esc(e.primary.join(', ') || 'Muskeln fehlen')}${machNo(e) ? ' · Gerät ' + esc(machNo(e)) : ''}${e.needsInfo ? ' · <b class="accent">nachtragen</b>' : ''}</span></span>${I.chev()}</button>`).join('')}</div>`;
   }
   return h || '<p class="empty">Keine Übung gefunden.</p>';
 }
@@ -795,7 +873,7 @@ function pickList(q) {
   list.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, 'de'));
   let h = '';
   if (ql && !S.exercises.some((e) => e.name.toLowerCase() === ql)) h += `<button type="button" class="pick" data-a="newex"><span><span class="b accent">„${esc(q.trim())}“ neu anlegen</span><span class="tiny muted" style="display:block">Details trägst du später nach</span></span>${I.plus(18)}</button>`;
-  h += list.slice(0, 60).map((e) => `<button type="button" class="pick" data-a="pickex" data-id="${e.id}"><span><span class="b">${esc(e.name)}</span><span class="tiny muted" style="display:block">${esc(e.category)}${e.primary.length ? ' · ' + esc(e.primary.join(', ')) : ''}${e.machineNo ? ' · Gerät ' + esc(e.machineNo) : ''}${inW.has(e.id) ? ' · schon im Training' : ''}</span></span>${I.chev()}</button>`).join('');
+  h += list.slice(0, 60).map((e) => `<button type="button" class="pick" data-a="pickex" data-id="${e.id}"><span><span class="b">${esc(e.name)}</span><span class="tiny muted" style="display:block">${esc(e.category)}${e.primary.length ? ' · ' + esc(e.primary.join(', ')) : ''}${machNo(e) ? ' · Gerät ' + esc(machNo(e)) : ''}${inW.has(e.id) ? ' · schon im Training' : ''}</span></span>${I.chev()}</button>`).join('');
   return `<div class="list-group">${h || '<p class="empty">Keine Übung gefunden.</p>'}</div>`;
 }
 
@@ -869,7 +947,8 @@ function addExerciseBlock(exId, tag) {
   const prev = history(exId, w.id)[0];
   const n = prev ? Math.min(6, Math.max(3, prev.b.sets.length)) : 3;
   const settings = {};
-  for (const f of ex.settingFields) settings[f] = ex.lastSettings[f] ?? '';
+  const mm = mById(ex.machineId);
+  if (mm) for (const f of mm.fields) if (f.type !== 'na') settings[f.name] = mm.lastSettings[f.name] ?? '';
   addBlock({ id: uid(), type: 'exercise', exerciseId: exId, name: ex.name, tag, settings, startAt: now(),
     sets: Array.from({ length: n }, () => ({ id: uid(), reps: '', repsL: '', repsR: '', value: '', tag: tag === 'Aufwärmen' ? 'Aufwärmen' : tag, note: '', stretched: false, doneAt: null })) });
 }
@@ -936,8 +1015,38 @@ const A = {
     s.doneAt = s.doneAt ? null : now();
     if (s.doneAt && !UI.editId) { const w = activeW(); if (w) w.rest = { from: s.doneAt, held: null }; }
     const ex = exById(b.exerciseId);
-    if (ex && b.settings) { for (const [k, v] of Object.entries(b.settings)) if (v !== '') ex.lastSettings[k] = v; }
+    rememberAll(b);
     save(); render();
+  },
+  menu(t) {
+    const b = t.dataset.b ? findBlock(t.dataset.b) : curExBlock();
+    if (!b) { toast('Füge zuerst eine Übung hinzu'); return; }
+    openSheet('menu', { bid: b.id, tab: 'machine' });
+  },
+  menutab(t) { UI.sheet.tab = t.dataset.v === 'Übung' ? 'exercise' : 'machine'; renderSheet(); },
+  bsetc(t) { const b = findBlock(t.dataset.b); b.settings = b.settings || {}; const k = t.dataset.k; b.settings[k] = b.settings[k] === t.dataset.v ? '' : t.dataset.v; if (b.settings[k] !== '') remember(b, k, b.settings[k]); save(); renderSheet(); },
+  machback() { openSheet('menu', { bid: UI.sheet.bid, tab: 'machine' }); },
+  machedit(t) {
+    const m = mById(t.dataset.id), b = findBlock(UI.sheet.bid);
+    openSheet('machedit', { id: m ? m.id : '', bid: UI.sheet.bid, exid: b ? b.exerciseId : '', draft: { name: m ? m.name : '', no: m ? m.no : '', fields: m ? m.fields.map((f) => ({ name: f.name, type: f.type, options: f.options.join(', ') })) : [] } });
+  },
+  mfadd() { UI.sheet.draft.fields.push({ name: '', type: 'num', options: '' }); renderSheet(); },
+  mfdel(t) { UI.sheet.draft.fields.splice(Number(t.dataset.i), 1); renderSheet(); },
+  machsave() {
+    const s = UI.sheet, d = s.draft;
+    if (!String(d.name).trim()) { toast('Bitte einen Namen eingeben'); return; }
+    const fields = d.fields.filter((f) => String(f.name).trim()).map((f) => ({ name: String(f.name).trim(), type: f.type, options: f.type === 'choice' ? (splitList(f.options).length ? splitList(f.options) : ['S', 'M', 'L']) : [] }));
+    let m = s.id ? mById(s.id) : null;
+    if (m) { m.name = String(d.name).trim(); m.no = String(d.no).trim(); m.fields = fields; }
+    else { m = normMachine({ id: uid(), name: String(d.name).trim(), no: String(d.no).trim(), fields }); S.machines.push(m); const ex = exById(s.exid); if (ex) ex.machineId = m.id; }
+    const b = findBlock(s.bid);
+    if (b) { b.settings = b.settings || {}; for (const f of m.fields) if (f.type !== 'na' && !(f.name in b.settings)) b.settings[f.name] = m.lastSettings[f.name] ?? ''; }
+    save(); toast('Gespeichert'); openSheet('menu', { bid: s.bid, tab: 'machine' });
+  },
+  async machdel() {
+    const s = UI.sheet; if (!(await confirmDlg('Maschine löschen? Vergangene Trainings behalten ihre Einträge.'))) return;
+    removeItem('machines', s.id); for (const e of S.exercises) if (e.machineId === s.id) e.machineId = '';
+    save(); openSheet('menu', { bid: s.bid, tab: 'machine' });
   },
   goal() { UI.showGoal = !UI.showGoal; render(); },
   rest(t) {
@@ -959,7 +1068,7 @@ const A = {
   endsave() {
     const w = activeW(), s = UI.sheet; if (!w) return;
     let end = timeToday(s.time); if (end <= w.startAt || end > now() + 60000) end = now();
-    for (const b of w.blocks) { if (b.type === 'break' && !b.endAt) b.endAt = end; if (b.type === 'exercise') { const ex = exById(b.exerciseId); if (ex) for (const [k, v] of Object.entries(b.settings || {})) if (v !== '') ex.lastSettings[k] = v; } }
+    for (const b of w.blocks) { if (b.type === 'break' && !b.endAt) b.endAt = end; if (b.type === 'exercise') rememberAll(b); }
     delete w.rest; w.endAt = end; w.post = { intensity: s.intensity, satisfaction: s.satisfaction, distract: s.distract, note: s.note };
     S.activeWorkoutId = null; UI.tab = 'home'; UI.open = {}; UI.setOpen = {};
     save(); updateWakeLock(); if (session) runSync(); openSheet('summary', { wid: w.id }); window.scrollTo(0, 0);
@@ -1052,17 +1161,27 @@ const IN = {
         const s2 = findSet(t.dataset.b, t.dataset.s); if (!s2 || s2.doneAt || UI.editId) return;
         const b2 = findBlock(t.dataset.b), w = activeW(); if (!w) return;
         unlockAudio(); s2.doneAt = now(); w.rest = { from: s2.doneAt, held: null };
-        const ex = exById(b2.exerciseId); if (ex && b2.settings) for (const [kk, v] of Object.entries(b2.settings)) if (v !== '') ex.lastSettings[kk] = v;
+        rememberAll(b2);
         save(); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); render();
       }, 1200);
     }
   },
+  bstart(t) { const b = findBlock(t.dataset.b), old = b.start ?? ''; for (const x of b.sets) if (!x.doneAt && (x.value === '' || x.value === old)) x.value = t.value; b.start = t.value; save(); },
+  machpick(t) {
+    const b = findBlock(t.dataset.b), ex = b && exById(b.exerciseId); if (!ex) return;
+    if (t.value === '__new') { openSheet('machedit', { id: '', bid: b.id, exid: ex.id, draft: { name: ex.name, no: '', fields: [] } }); return; }
+    ex.machineId = t.value; const m = mById(t.value); b.settings = {};
+    if (m) for (const f of m.fields) if (f.type !== 'na') b.settings[f.name] = m.lastSettings[f.name] ?? '';
+    save(); renderSheet();
+  },
+  md(t) { UI.sheet.draft[t.dataset.k] = t.value; },
+  mf(t) { const f = UI.sheet.draft.fields[Number(t.dataset.i)]; if (!f) return; f[t.dataset.k] = t.value; if (t.dataset.k === 'type') renderSheet(); },
   autonext(t) { S.settings.autoNext = t.checked; save(); },
   setchk(t) { const s = findSet(t.dataset.b, t.dataset.s); s.stretched = t.checked; save(); },
   b(t) { const b = findBlock(t.dataset.b); b[t.dataset.k] = t.value; save(); },
   bsel(t) { const b = findBlock(t.dataset.b); b[t.dataset.k] = t.value; save(); render(); },
   btag(t) { const b = findBlock(t.dataset.b); const old = b.tag; b.tag = t.value; for (const s of b.sets) if (s.tag === old && !s.doneAt) s.tag = t.value; save(); render(); },
-  bset(t) { const b = findBlock(t.dataset.b); b.settings = b.settings || {}; b.settings[t.dataset.k] = t.value; const ex = exById(b.exerciseId); if (ex && t.value !== '') ex.lastSettings[t.dataset.k] = t.value; save(); },
+  bset(t) { const b = findBlock(t.dataset.b); b.settings = b.settings || {}; b.settings[t.dataset.k] = t.value; if (t.value !== '') remember(b, t.dataset.k, t.value); save(); },
   sh(t) { UI.sheet[t.dataset.k] = t.value; if (t.dataset.k === 'target') { const n = $('[data-t=target]'); if (n) n.textContent = t.value; } if (UI.sheet.type === 'start') { const e = $('[data-t=endtime]'); if (e) e.textContent = endText(UI.sheet); } },
   q(t) { UI.sheet.q = t.value; $('#pick-list').innerHTML = pickList(t.value); },
   libq(t) { UI.sheet.q = t.value; $('#lib-list').innerHTML = libList(t.value); },
