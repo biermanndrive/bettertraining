@@ -210,3 +210,15 @@ details.cues p { margin: 8px 0 0; font-size: 14px; color: #D4D4D8; }
 .dialog { width: 100%; max-width: 320px; border-radius: 24px; padding: 20px; display: flex; flex-direction: column; gap: 14px; background: rgba(36,36,42,0.92); border: 1px solid var(--line2); backdrop-filter: blur(30px); -webkit-backdrop-filter: blur(30px); }
 .dialog p { margin: 0; font-size: 16px; text-align: center; }
 .toast { position: fixed; z-index: 70; left: 50%; transform: translateX(-50%); top: calc(var(--safe-top) + 12px); padding: 10px 16px; border-radius: 20px; background: rgba(40,40,46,0.92); border: 1px solid var(--line2); font-size: 14px; font-weight: 600; backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); animation: fade .2s ease; }
+
+/* Schmale Kopfzeile im Training */
+.t-head.slim { padding: 10px 12px; gap: 8px; }
+.t-time { background: none; border: 0; padding: 4px 6px; margin: -4px -6px; color: var(--text); border-radius: 10px; }
+.mid-time { font-size: 24px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.t-head.slim .pause { padding: 8px 10px; }
+.pause.held { opacity: .75; }
+.chip.sm { min-height: 28px; padding: 0 10px; font-size: 12px; border-radius: 14px; }
+.tagrow { margin: 8px 0 2px; }
+.bnote { display: block; width: 100%; text-align: left; margin: 6px 0 0; padding: 6px 2px; background: none; border: 0; color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.t-head.slim [data-t=counts] { white-space: nowrap; font-size: 12px; }

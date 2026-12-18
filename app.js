@@ -70,7 +70,7 @@ function normEx(e) {
 }
 const seedExercises = () => (window.SEED_EXERCISES || []).map((e) => normEx({ ...e, id: 'seed-' + slug(e.name) }));
 function freshState() {
-  return { v: 1, settings: { pauseSec: 120, wakeLock: true, lastExportAt: 0 }, settingsU: 0, exercises: seedExercises(), workouts: [], body: [], activeWorkoutId: null, activeU: 0, deleted: {} };
+  return { v: 1, settings: { pauseSec: 120, wakeLock: true, autoNext: true, lastExportAt: 0 }, settingsU: 0, exercises: seedExercises(), workouts: [], body: [], activeWorkoutId: null, activeU: 0, deleted: {} };
 }
 function upgrade(s) {
   const f = freshState();
@@ -271,7 +271,7 @@ function counts(w) {
   for (const b of w.blocks) if (b.type === 'exercise') { ex++; const e = exById(b.exerciseId); sets += b.sets.filter((s) => setDone(s, e)).length; }
   return { ex, sets };
 }
-const countsText = (w) => { const c = counts(w); return 'Start ' + fmtTime(w.startAt) + ' · ' + c.ex + (c.ex === 1 ? ' Übung' : ' Übungen') + ' · ' + c.sets + ' Sätze'; };
+const countsText = (w) => { const c = counts(w); return 'ab ' + fmtTime(w.startAt) + (w.category && w.category !== 'Frei' ? ' · ' + w.category : '') + ' · ' + c.ex + ' Üb · ' + c.sets + ' Sätze'; };
 function volume(w) {
   let v = 0;
   for (const b of w.blocks) {
@@ -298,7 +298,7 @@ function blockSummary(b) {
 }
 
 /* ---------- UI-Zustand ---------- */
-const UI = { tab: 'home', sheet: null, editId: null, open: {}, setOpen: {}, showAll: false, prog: { view: 'ex', ex: null, metric: null }, auth: { email: '', pass: '', msg: '' }, beeped: 0, pendingRender: false };
+const UI = { tab: 'home', sheet: null, editId: null, open: {}, setOpen: {}, showAll: false, prog: { view: 'ex', ex: null, metric: null }, auth: { email: '', pass: '', msg: '' }, beeped: 0, pendingRender: false, showGoal: false, noteOpen: {}, autoT: null };
 
 /* ---------- Rendering ---------- */
 function render() {
@@ -383,13 +383,15 @@ function viewTraining() {
       <div class="grid2"><label class="f">Start<input class="inp" type="datetime-local" data-in="wtime" data-k="startAt" value="${toLocalInput(w.startAt)}"></label>
       <label class="f">Ende<input class="inp" type="datetime-local" data-in="wtime" data-k="endAt" value="${toLocalInput(w.endAt || now())}"></label></div></header>`;
   } else {
-    h += `<header class="t-head">
-      <div class="row between" style="align-items:flex-start"><div><h1 class="t-cat">${esc(w.category)}</h1><p class="small muted" style="margin:2px 0 0" data-t="counts">${esc(countsText(w))}</p></div>
+    const rest = w.rest;
+    h += `<header class="t-head slim">
+      <div class="row between" style="gap:10px"><button type="button" class="t-time" data-a="goal" aria-expanded="${UI.showGoal}" aria-label="Zielzeit ein- oder ausblenden"><span class="mid-time" data-t="total">0:00</span></button>
+      <p class="small muted grow" style="margin:0;text-align:center" data-t="counts">${esc(countsText(w))}</p>
       <button type="button" class="icon-btn sm" data-a="sheet" data-s="pause" aria-label="Pausenzeit einstellen">${I.sliders()}</button></div>
-      <div class="grid2" style="align-items:end;gap:14px"><div><div class="big-time" data-t="total">0:00</div><div class="tiny muted" style="margin-top:4px">Gesamtzeit</div></div>
-      <div><div class="row between tiny muted" style="margin-bottom:6px"><span>Ziel ${w.targetMin} min</span><span data-t="left"></span></div><div class="bar" data-t="goalbar"><i></i></div></div></div>
-      <div class="pause idle" data-t="pausebox"><span class="accent">${I.timer()}</span><div class="grow"><div class="row between" style="align-items:baseline"><span class="small b accent">Pause</span>
-      <span class="num"><span class="b" style="font-size:20px" data-t="pause">–</span><span class="small muted"> / ${fmtDur(S.settings.pauseSec * 1000)}</span></span></div><div class="bar"><i data-t="pausebar"></i></div></div></div>
+      ${UI.showGoal ? `<div><div class="row between tiny muted" style="margin-bottom:6px"><span>Ziel ${w.targetMin} min</span><span data-t="left"></span></div><div class="bar" data-t="goalbar"><i></i></div></div>` : ''}
+      ${rest ? `<div class="pause idle" data-t="pausebox"><span class="accent">${I.timer()}</span><div class="grow"><div class="row between" style="align-items:baseline"><span class="small b accent" data-t="pauselbl">Pause</span>
+      <span class="num"><span class="b" style="font-size:18px" data-t="pause">–</span><span class="small muted"> / ${fmtDur(S.settings.pauseSec * 1000)}</span></span></div><div class="bar"><i data-t="pausebar"></i></div></div></div>
+      <div class="row" style="gap:8px;justify-content:flex-end"><button type="button" class="btn sm" data-a="rest" data-v="hold">${rest.held != null ? 'Weiter' : 'Anhalten'}</button><button type="button" class="btn sm" data-a="rest" data-v="restart">Neu</button><button type="button" class="btn sm danger" data-a="rest" data-v="cancel">Abbrechen</button></div>` : ''}
       </header>`;
   }
   if (!w.blocks.length) h += `<p class="empty">Noch nichts eingetragen. Tippe auf „+“, um eine Übung, Cardio, Dehnen oder eine Pause hinzuzufügen.</p>`;
@@ -426,6 +428,8 @@ function viewBlock(w, b, open) {
       h += `<div class="settings-row">${ex.machineNo ? `<span class="tag">Gerät ${esc(ex.machineNo)}</span>` : ''}
         ${fields.map((f) => `<label class="mini">${esc(f)}<input type="text" inputmode="decimal" data-in="bset" data-b="${b.id}" data-k="${esc(f)}" value="${esc((b.settings || {})[f] ?? '')}" placeholder="–"></label>`).join('')}</div>`;
     }
+    h += `<div class="chips tagrow" role="group" aria-label="Kennzeichnung">${TAGS.map((t) => `<button type="button" class="chip sm" data-a="btagc" data-b="${b.id}" data-v="${t}" aria-pressed="${b.tag === t}">${t}</button>`).join('')}</div>`;
+    h += UI.noteOpen[b.id] ? `<textarea class="inp" data-in="b" data-b="${b.id}" data-k="note" placeholder="Notiz zur Übung">${esc(b.note || '')}</textarea>` : `<button type="button" class="bnote" data-a="bnote" data-b="${b.id}">${b.note ? esc(b.note) : '+ Notiz zur Übung'}</button>`;
     if (ex.cues) h += `<details class="cues"><summary>Worauf achten ${I.chev(12)}</summary><p>${esc(ex.cues)}</p></details>`;
     if (sug) h += `<div class="sugg"><span class="accent" style="margin-top:1px">${I.trend()}</span><div><div class="t">${esc(sug.t)}</div>${sug.s ? `<div class="s">${esc(sug.s)}</div>` : ''}</div></div>`;
     if (!UI.editId && stagnates(ex, w.id)) h += `<div class="warn">Seit 3 Einheiten kein Fortschritt. Optionen: kleiner steigern, Deload mit etwa 10 % weniger Gewicht oder eine Variante der Übung.</div>`;
@@ -451,7 +455,7 @@ function viewBlock(w, b, open) {
       h += `</div>`;
     });
     h += `<div class="row between wrap"><button type="button" class="add-dashed" data-a="addset" data-b="${b.id}">+ Satz</button>
-      <div class="row" style="gap:8px"><select class="inp" style="min-height:36px;padding:4px 30px 4px 10px;font-size:14px;width:auto" data-in="btag" data-b="${b.id}" aria-label="Kennzeichnung">${TAGS.map((t) => `<option ${b.tag === t ? 'selected' : ''}>${t}</option>`).join('')}</select>
+      <div class="row" style="gap:8px">
       <button type="button" class="btn sm danger" data-a="delblock" data-b="${b.id}">Entfernen</button></div></div>`;
     return h + `</section>`;
   }
@@ -602,6 +606,7 @@ const SHEETS = {
     return sheetWrap('Neues Training', `
       <div><h3 class="sec-t">Kategorie</h3>${segBtns(CATS, s.cat, 'shset" data-k="cat', 'it')}</div>
       <div><div class="row between" style="align-items:baseline;margin-bottom:6px"><label class="sec-t" for="target" style="margin:0">Zielzeit</label><span class="big-val accent" style="font-size:28px"><span data-t="target">${s.target}</span> <span class="small">min</span></span></div>
+        <div class="small muted" style="margin:-2px 0 8px">Ende ca. <b class="accent" data-t="endtime">${endText(s)}</b></div>
         <input id="target" type="range" min="30" max="120" step="5" value="${s.target}" data-in="sh" data-k="target">
         <div class="row between tiny muted" style="margin-top:4px"><span>30 min</span><span>1 h</span><span>1,5 h</span><span>2 h</span></div></div>
       <div><h3 class="sec-t">Vor dem Training</h3><div class="list-group" style="padding:12px 14px">
@@ -663,6 +668,7 @@ const SHEETS = {
       if (b.type === 'exercise') {
         const ex = exById(b.exerciseId) || normEx({ name: b.name });
         body += `<div class="card flat" style="padding:12px 14px"><div class="row between"><span class="b">${esc(blockName(b))}</span><span class="tiny muted">${b.tag !== 'Normal' ? esc(b.tag) + ' · ' : ''}${fmtTime(b.startAt)}</span></div>
+          ${b.note ? `<div class="tiny muted" style="margin-top:2px">${esc(b.note)}</div>` : ''}
           ${Object.keys(b.settings || {}).filter((k) => b.settings[k]).length ? `<div class="tiny muted" style="margin-top:2px">${Object.entries(b.settings).filter(([, v]) => v).map(([k, v]) => esc(k) + ' ' + esc(v)).join(' · ')}</div>` : ''}
           <div style="margin-top:8px;display:flex;flex-direction:column;gap:4px">${b.sets.filter((st) => setFilled(st, ex) || st.note).map((st, i) => `<div class="small"><span class="muted">${i + 1}.</span> ${ex.unilateral ? esc(st.repsL || '–') + ' / ' + esc(st.repsR || '–') : esc(st.reps || '–')} Wdh${st.value !== '' ? ' × ' + esc(valStr(num(st.value), ex)) : ''}${st.tag !== 'Normal' ? ' <span class="accent">· ' + esc(st.tag) + '</span>' : ''}${st.note ? '<div class="tiny muted">' + esc(st.note) + '</div>' : ''}</div>`).join('') || '<span class="small muted">Keine Sätze eingetragen</span>'}</div></div>`;
       } else {
@@ -694,6 +700,7 @@ const SHEETS = {
     return sheetWrap('Einstellungen', `
       <div><h3 class="sec-t">Training</h3><div class="list-group">
         <button type="button" class="list-row" style="width:100%;text-align:left" data-a="sheet" data-s="pause"><span>Pausenzeit</span><span class="row muted">${fmtDur(S.settings.pauseSec * 1000)} ${I.chev()}</span></button>
+        <label class="list-row"><span>Nach Wdh und Gewicht automatisch weiter und abhaken</span><input type="checkbox" data-in="autonext" ${S.settings.autoNext !== false ? 'checked' : ''}></label>
         <label class="list-row"><span>Bildschirm während des Trainings anlassen</span><input type="checkbox" data-in="wakelock" ${S.settings.wakeLock ? 'checked' : ''}></label>
         <button type="button" class="list-row" style="width:100%;text-align:left" data-a="sheet" data-s="library"><span>Übungsbibliothek</span><span class="row muted">${S.exercises.length} ${I.chev()}</span></button></div></div>
       <div><h3 class="sec-t">Konto und Sync</h3>${auth}</div>
@@ -814,12 +821,14 @@ function tick() {
       set('left', rest >= 0 ? 'noch ' + fmtDur(rest) : '+' + fmtDur(-rest));
       const gb = $('[data-t=goalbar]'); if (gb) { gb.firstElementChild.style.width = Math.min(100, (el / goal) * 100) + '%'; gb.classList.toggle('over', rest < 0); }
       set('counts', countsText(w));
-      const last = lastDone(w), ps = S.settings.pauseSec * 1000, pb = $('[data-t=pausebox]');
-      if (pb) {
-        if (last) { const p = t - last; pb.classList.remove('idle'); pb.classList.toggle('due', p >= ps); set('pause', fmtDur(p)); $('[data-t=pausebar]').style.width = Math.min(100, (p / ps) * 100) + '%'; }
-        else { pb.classList.add('idle'); pb.classList.remove('due'); set('pause', '–'); $('[data-t=pausebar]').style.width = '0%'; }
+      const r = w.rest, ps = S.settings.pauseSec * 1000, pb = $('[data-t=pausebox]');
+      if (pb && r) {
+        const p = r.held != null ? r.held : t - r.from, due = p >= ps;
+        pb.classList.remove('idle'); pb.classList.toggle('due', due && r.held == null); pb.classList.toggle('held', r.held != null);
+        set('pause', fmtDur(p)); set('pauselbl', r.held != null ? 'Pause angehalten' : due ? 'Pause vorbei' : 'Pause');
+        const pbar = $('[data-t=pausebar]'); if (pbar) pbar.style.width = Math.min(100, (p / ps) * 100) + '%';
+        if (r.held == null && due && p < ps + 5000 && UI.beeped !== r.from) { UI.beeped = r.from; beep(); }
       }
-      if (last && t - last >= ps && t - last < ps + 5000 && UI.beeped !== last) { UI.beeped = last; beep(); }
     }
   }
   $$('[data-brk]').forEach((n) => { const w2 = curW(); const b = w2 && w2.blocks.find((x) => x.id === n.dataset.brk); if (b) n.textContent = fmtDur((b.endAt || t) - b.startAt); });
@@ -845,6 +854,10 @@ function addExerciseBlock(exId, tag) {
   for (const f of ex.settingFields) settings[f] = ex.lastSettings[f] ?? '';
   addBlock({ id: uid(), type: 'exercise', exerciseId: exId, name: ex.name, tag, settings, startAt: now(),
     sets: Array.from({ length: n }, () => ({ id: uid(), reps: '', repsL: '', repsR: '', value: '', tag: tag === 'Aufwärmen' ? 'Aufwärmen' : tag, note: '', stretched: false, doneAt: null })) });
+}
+function endText(s) {
+  let st = timeToday(s.time); if (st > now() + 60000) st = now();
+  return fmtTime(st + Number(s.target) * 60000);
 }
 function openSheet(type, extra = {}) {
   const t = new Date();
@@ -903,10 +916,21 @@ const A = {
     unlockAudio();
     const b = findBlock(t.dataset.b), s = findSet(t.dataset.b, t.dataset.s); if (!s) return;
     s.doneAt = s.doneAt ? null : now();
+    if (s.doneAt && !UI.editId) { const w = activeW(); if (w) w.rest = { from: s.doneAt, held: null }; }
     const ex = exById(b.exerciseId);
     if (ex && b.settings) { for (const [k, v] of Object.entries(b.settings)) if (v !== '') ex.lastSettings[k] = v; }
     save(); render();
   },
+  goal() { UI.showGoal = !UI.showGoal; render(); },
+  rest(t) {
+    const w = activeW(); if (!w || !w.rest) return; const r = w.rest, v = t.dataset.v;
+    if (v === 'hold') { if (r.held != null) { r.from = now() - r.held; r.held = null; } else r.held = now() - r.from; }
+    else if (v === 'restart') { r.from = now(); r.held = null; }
+    else if (v === 'cancel') delete w.rest;
+    save(); render();
+  },
+  btagc(t) { const b = findBlock(t.dataset.b), old = b.tag; b.tag = t.dataset.v; for (const s of b.sets) if (s.tag === old && !s.doneAt) s.tag = b.tag; save(); render(); },
+  bnote(t) { UI.noteOpen[t.dataset.b] = !UI.noteOpen[t.dataset.b]; render(); },
   setx(t) { UI.setOpen[t.dataset.s] = !UI.setOpen[t.dataset.s]; render(); },
   settag(t) { const s = findSet(t.dataset.b, t.dataset.s); s.tag = t.dataset.v; save(); render(); },
   async delset(t) { const b = findBlock(t.dataset.b); if (!(await confirmDlg('Diesen Satz löschen?'))) return; b.sets = b.sets.filter((s) => s.id !== t.dataset.s); save(); render(); },
@@ -918,7 +942,7 @@ const A = {
     const w = activeW(), s = UI.sheet; if (!w) return;
     let end = timeToday(s.time); if (end <= w.startAt || end > now() + 60000) end = now();
     for (const b of w.blocks) { if (b.type === 'break' && !b.endAt) b.endAt = end; if (b.type === 'exercise') { const ex = exById(b.exerciseId); if (ex) for (const [k, v] of Object.entries(b.settings || {})) if (v !== '') ex.lastSettings[k] = v; } }
-    w.endAt = end; w.post = { intensity: s.intensity, satisfaction: s.satisfaction, distract: s.distract, note: s.note };
+    delete w.rest; w.endAt = end; w.post = { intensity: s.intensity, satisfaction: s.satisfaction, distract: s.distract, note: s.note };
     S.activeWorkoutId = null; UI.tab = 'home'; UI.open = {}; UI.setOpen = {};
     save(); updateWakeLock(); openSheet('summary', { wid: w.id }); window.scrollTo(0, 0);
   },
@@ -998,13 +1022,29 @@ const A = {
 
 /* Eingaben ohne komplettes Neuzeichnen, damit der Fokus bleibt */
 const IN = {
-  set(t) { const s = findSet(t.dataset.b, t.dataset.s); if (!s) return; s[t.dataset.k] = t.value; save(); },
+  set(t) {
+    const s = findSet(t.dataset.b, t.dataset.s); if (!s) return; s[t.dataset.k] = t.value; save();
+    if (UI.editId || S.settings.autoNext === false) return;
+    const k = t.dataset.k, row = t.closest('.set-row'), inputs = row ? [...row.querySelectorAll('.set-inp')] : [];
+    if (k !== 'value' && /^\d{2}$/.test(t.value.trim())) { const nx = inputs[inputs.indexOf(t) + 1]; if (nx) nx.focus(); }
+    clearTimeout(UI.autoT);
+    if (!s.doneAt && inputs.length && inputs.every((i) => i.value.trim() !== '')) {
+      UI.autoT = setTimeout(() => {
+        const s2 = findSet(t.dataset.b, t.dataset.s); if (!s2 || s2.doneAt || UI.editId) return;
+        const b2 = findBlock(t.dataset.b), w = activeW(); if (!w) return;
+        unlockAudio(); s2.doneAt = now(); w.rest = { from: s2.doneAt, held: null };
+        const ex = exById(b2.exerciseId); if (ex && b2.settings) for (const [kk, v] of Object.entries(b2.settings)) if (v !== '') ex.lastSettings[kk] = v;
+        save(); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); render();
+      }, 1200);
+    }
+  },
+  autonext(t) { S.settings.autoNext = t.checked; save(); },
   setchk(t) { const s = findSet(t.dataset.b, t.dataset.s); s.stretched = t.checked; save(); },
   b(t) { const b = findBlock(t.dataset.b); b[t.dataset.k] = t.value; save(); },
   bsel(t) { const b = findBlock(t.dataset.b); b[t.dataset.k] = t.value; save(); render(); },
   btag(t) { const b = findBlock(t.dataset.b); const old = b.tag; b.tag = t.value; for (const s of b.sets) if (s.tag === old && !s.doneAt) s.tag = t.value; save(); render(); },
   bset(t) { const b = findBlock(t.dataset.b); b.settings = b.settings || {}; b.settings[t.dataset.k] = t.value; const ex = exById(b.exerciseId); if (ex && t.value !== '') ex.lastSettings[t.dataset.k] = t.value; save(); },
-  sh(t) { UI.sheet[t.dataset.k] = t.value; if (t.dataset.k === 'target') { const n = $('[data-t=target]'); if (n) n.textContent = t.value; } },
+  sh(t) { UI.sheet[t.dataset.k] = t.value; if (t.dataset.k === 'target') { const n = $('[data-t=target]'); if (n) n.textContent = t.value; } if (UI.sheet.type === 'start') { const e = $('[data-t=endtime]'); if (e) e.textContent = endText(UI.sheet); } },
   q(t) { UI.sheet.q = t.value; $('#pick-list').innerHTML = pickList(t.value); },
   libq(t) { UI.sheet.q = t.value; $('#lib-list').innerHTML = libList(t.value); },
   pausesec(t) { S.settings.pauseSec = Number(t.value); const n = $('[data-t=pauseval]'); if (n) n.textContent = fmtDur(S.settings.pauseSec * 1000); save(); },

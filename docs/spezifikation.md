@@ -188,3 +188,14 @@ activeWorkoutId
 
 - Welche Übungen zum Start in die Bibliothek gehören (Vorschlag: ca. 25 gängige Übungen, danach die eigenen ergänzen).
 - Muskelkater: einfache Skala (Version 1) oder pro Muskelgruppe (eventuell Version 2).
+
+## 12. Änderungen vom 18.12.2026 (Veröffentlichung 1)
+
+Details und Begründung: [Design Trainingsansicht-Umbau](superpowers/specs/2026-12-18-trainingsansicht-umbau-design.md).
+
+- **Startformular:** neben der Zielzeit steht live die Enduhrzeit (Startzeit + Zielzeit).
+- **Kopfzeile im Training:** schmale Zeile mit Gesamtzeit, Startzeit, Kategorie und Zähler. Die Kategorie-Überschrift entfällt. Der Zielbalken erscheint nur, wenn die Gesamtzeit angetippt wird.
+- **Pause:** erscheint nach dem Satz-Haken, mit Anhalten/Weiter, Neu und Abbrechen. Angehaltene Zeit zählt nicht mit. Zustand liegt als `rest` im Training.
+- **Tags und Notiz pro Übung:** Tags als Chips unter dem Übungsnamen, Übungsnotiz als einzeilige, aufklappbare Zeile (`note` am Block).
+- **Auto-Sprung und Auto-Haken:** Zweistellige Zahl in Wdh springt zum nächsten Feld. Sind alle Felder eines Satzes gefüllt, wird er nach 1,2 s automatisch abgehakt. Schalter `autoNext` in den Einstellungen, standardmäßig an.
+- Veröffentlichung 2 (Maschine als eigener Eintrag, Menü Maschine/Übung, Feldtypen, Uhrzeit zwischen Übungen) steht noch aus.
