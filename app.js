@@ -143,13 +143,13 @@ function save() {
 
 /* ---------- Supabase-Sync ---------- */
 let sb = null, session = null, authReady = false;
-const sync = { busy: false, last: 0, err: '', timer: null };
+const sync = { busy: false, last: 0, err: '', timer: null, retry: null };
 function initSupabase() {
   if (!CFG.supabaseUrl || !CFG.supabaseKey || !window.supabase) return;
   try {
     sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
-    sb.auth.getSession().then(({ data }) => { session = data.session; authReady = true; if (session) runSync(); updateSyncStatus(); if (!session && UI.tab === 'home') safeRender(); });
-    sb.auth.onAuthStateChange((ev, s) => { const was = !!session; session = s; if (s && !was) runSync(); if (UI.sheet && UI.sheet.type === 'settings') render(); else if (!!s !== was && UI.tab === 'home') safeRender(); });
+    sb.auth.getSession().then(({ data }) => { session = data.session; authReady = true; if (session) runSync(); updateSyncStatus(); if (!session) safeRender(); });
+    sb.auth.onAuthStateChange((ev, s) => { const was = !!session; session = s; if (s && !was) runSync(); if (UI.sheet && UI.sheet.type === 'settings') render(); else if (!!s !== was) safeRender(); });
   } catch (e) { sb = null; }
 }
 function scheduleSync() { if (!sb || !session) return; clearTimeout(sync.timer); sync.timer = setTimeout(runSync, 1500); }
@@ -171,6 +171,7 @@ async function runSync() {
     sync.last = now(); sync.err = '';
   } catch (e) {
     sync.err = (e && e.message) || String(e);
+    clearTimeout(sync.retry); sync.retry = setTimeout(runSync, 20000);
   } finally { sync.busy = false; updateSyncStatus(); }
 }
 function syncText() {
@@ -298,12 +299,24 @@ function blockSummary(b) {
 }
 
 /* ---------- UI-Zustand ---------- */
-const UI = { tab: 'home', sheet: null, editId: null, open: {}, setOpen: {}, showAll: false, prog: { view: 'ex', ex: null, metric: null }, auth: { email: '', pass: '', msg: '' }, beeped: 0, pendingRender: false, showGoal: false, noteOpen: {}, autoT: null };
+const UI = { tab: 'home', sheet: null, editId: null, open: {}, setOpen: {}, showAll: false, prog: { view: 'ex', ex: null, metric: null }, auth: { email: '', pass: '', msg: '' }, beeped: 0, pendingRender: false, showGoal: false, skipLogin: false, noteOpen: {}, autoT: null };
 
 /* ---------- Rendering ---------- */
+const gated = () => !!(sb && authReady && !session && !UI.skipLogin);
+function viewLogin() {
+  return `<header class="page-head"><div><p class="eyebrow">Better Training</p><h1 class="title">Anmelden</h1></div></header>
+    <section class="card" style="display:flex;flex-direction:column;gap:10px"><p class="small muted" style="margin:0">Alle Trainings werden automatisch in deinem Konto gespeichert. So gehen sie nicht verloren, auch wenn du die App entfernst oder das Handy wechselst.</p>
+    <input class="inp" type="email" autocomplete="username" placeholder="E-Mail" data-in="auth" data-k="email" value="${esc(UI.auth.email)}">
+    <input class="inp" type="password" autocomplete="current-password" placeholder="Passwort (mind. 6 Zeichen)" data-in="auth" data-k="pass" value="${esc(UI.auth.pass)}">
+    <div class="grid2"><button type="button" class="btn primary" data-a="login">Anmelden</button><button type="button" class="btn" data-a="signup">Konto erstellen</button></div>
+    ${UI.auth.msg ? `<p class="small" style="margin:0">${esc(UI.auth.msg)}</p>` : ''}</section>
+    <button type="button" class="bnote" style="text-align:center" data-a="skiplogin">Ohne Anmeldung weiter (nicht gesichert)</button>`;
+}
+const authRender = () => { if (gated()) render(); else renderSheet(); };
 function render() {
   const y = window.scrollY;
   const v = $('#view');
+  if (gated()) { v.innerHTML = viewLogin(); $('#tabbar').innerHTML = ''; $('#sheet').innerHTML = ''; window.scrollTo(0, 0); return; }
   v.innerHTML = UI.tab === 'home' ? viewHome() : UI.tab === 'training' ? viewTraining() : viewProgress();
   renderTabbar();
   renderSheet();
@@ -332,6 +345,8 @@ function viewHome() {
   if (a) h += `<button type="button" class="live" data-a="tab" data-t="training"><span class="dot"></span><span class="grow"><span class="b">Training läuft</span><span class="muted small" style="display:block">${esc(a.category)} · seit ${fmtTime(a.startAt)}</span></span><span class="b num" data-t="home-total">0:00</span>${I.chev()}</button>`;
 
   if (sb && authReady && !session) h += `<button type="button" class="warn-banner" data-a="sheet" data-s="settings"><span class="b">Nicht gesichert</span><span class="small" style="display:block">Deine Trainings liegen nur auf diesem Gerät und gehen verloren, wenn du die App entfernst. Tippe hier zum Anmelden.</span></button>`;
+
+  if (session) h += sync.err ? `<div class="warn-banner"><span class="b">Sicherung fehlgeschlagen</span><span class="small" style="display:block">Deine Daten sind auf diesem Gerät sicher. Die App versucht es automatisch erneut. ${esc(sync.err)}</span></div>` : `<p class="tiny muted" style="margin:0 4px 10px" data-t="sync">${esc(syncText())}</p>`;
 
   // Woche
   const mon = new Date(today); mon.setHours(0, 0, 0, 0); mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7));
@@ -1007,20 +1022,21 @@ const A = {
     S.activeWorkoutId = null; UI.sheet = null; UI.editId = null; save(); render(); toast('Gelöscht');
   },
   async login() {
-    UI.auth.msg = 'Anmeldung läuft …'; renderSheet();
+    UI.auth.msg = 'Anmeldung läuft …'; authRender();
     const { error } = await sb.auth.signInWithPassword({ email: UI.auth.email.trim(), password: UI.auth.pass });
     UI.auth.msg = error ? 'Anmeldung fehlgeschlagen: ' + error.message : ''; if (!error) UI.auth.pass = '';
-    if (UI.sheet && UI.sheet.type === 'settings') renderSheet();
+    if (gated() || (UI.sheet && UI.sheet.type === 'settings')) authRender();
   },
   async signup() {
-    if (UI.auth.pass.length < 6) { UI.auth.msg = 'Das Passwort braucht mindestens 6 Zeichen.'; renderSheet(); return; }
-    UI.auth.msg = 'Konto wird erstellt …'; renderSheet();
+    if (UI.auth.pass.length < 6) { UI.auth.msg = 'Das Passwort braucht mindestens 6 Zeichen.'; authRender(); return; }
+    UI.auth.msg = 'Konto wird erstellt …'; authRender();
     const { data, error } = await sb.auth.signUp({ email: UI.auth.email.trim(), password: UI.auth.pass, options: { emailRedirectTo: location.origin + location.pathname } });
     UI.auth.msg = error ? 'Fehler: ' + error.message : data.session ? '' : 'Fast geschafft: Bestätige den Link in der E-Mail und melde dich dann hier an.';
-    renderSheet();
+    authRender();
   },
   async logout() { if (!(await confirmDlg('Abmelden? Deine Daten bleiben auf diesem Gerät.', 'Abmelden'))) return; await sb.auth.signOut(); session = null; renderSheet(); },
-  syncnow() { runSync(); }
+  syncnow() { runSync(); },
+  skiplogin() { UI.skipLogin = true; render(); }
 };
 
 /* Eingaben ohne komplettes Neuzeichnen, damit der Fokus bleibt */
@@ -1093,11 +1109,12 @@ function bindEvents() {
   document.addEventListener('pointerdown', unlockAudio, { once: true });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && UI.sheet) { UI.sheet = null; render(); } });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { if (saveTimer) persistNow(); }
+    if (document.hidden) { if (saveTimer) persistNow(); runSync(); }
     else { tick(); runSync(); }
     updateWakeLock();
   });
   window.addEventListener('pagehide', () => { if (saveTimer) persistNow(); });
+  window.addEventListener('online', () => runSync());
 }
 
 /* ---------- Start ---------- */
