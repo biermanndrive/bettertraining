@@ -142,14 +142,14 @@ function save() {
 }
 
 /* ---------- Supabase-Sync ---------- */
-let sb = null, session = null;
+let sb = null, session = null, authReady = false;
 const sync = { busy: false, last: 0, err: '', timer: null };
 function initSupabase() {
   if (!CFG.supabaseUrl || !CFG.supabaseKey || !window.supabase) return;
   try {
     sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
-    sb.auth.getSession().then(({ data }) => { session = data.session; if (session) runSync(); updateSyncStatus(); });
-    sb.auth.onAuthStateChange((ev, s) => { const was = !!session; session = s; if (s && !was) runSync(); if (UI.sheet && UI.sheet.type === 'settings') render(); });
+    sb.auth.getSession().then(({ data }) => { session = data.session; authReady = true; if (session) runSync(); updateSyncStatus(); if (!session && UI.tab === 'home') safeRender(); });
+    sb.auth.onAuthStateChange((ev, s) => { const was = !!session; session = s; if (s && !was) runSync(); if (UI.sheet && UI.sheet.type === 'settings') render(); else if (!!s !== was && UI.tab === 'home') safeRender(); });
   } catch (e) { sb = null; }
 }
 function scheduleSync() { if (!sb || !session) return; clearTimeout(sync.timer); sync.timer = setTimeout(runSync, 1500); }
@@ -330,6 +330,8 @@ function viewHome() {
     <div class="head-actions"><button type="button" class="icon-btn" data-a="sheet" data-s="settings" aria-label="Einstellungen">${I.gear()}</button>
     <button type="button" class="icon-btn primary" data-a="plus" aria-label="${a ? 'Zum laufenden Training' : 'Neues Training starten'}" style="color:#fff">${I.plus()}</button></div></header>`;
   if (a) h += `<button type="button" class="live" data-a="tab" data-t="training"><span class="dot"></span><span class="grow"><span class="b">Training läuft</span><span class="muted small" style="display:block">${esc(a.category)} · seit ${fmtTime(a.startAt)}</span></span><span class="b num" data-t="home-total">0:00</span>${I.chev()}</button>`;
+
+  if (sb && authReady && !session) h += `<button type="button" class="warn-banner" data-a="sheet" data-s="settings"><span class="b">Nicht gesichert</span><span class="small" style="display:block">Deine Trainings liegen nur auf diesem Gerät und gehen verloren, wenn du die App entfernst. Tippe hier zum Anmelden.</span></button>`;
 
   // Woche
   const mon = new Date(today); mon.setHours(0, 0, 0, 0); mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7));
@@ -651,6 +653,7 @@ const SHEETS = {
       <div class="grid2"><div class="tile"><div class="l">Dauer</div><div class="v">${Math.round(dur / 60000)} min <span class="small muted">/ ${w.targetMin}</span></div></div>
       <div class="tile"><div class="l">Volumen</div><div class="v">${fmtN(volume(w), 0)} kg</div></div>
       <div class="tile"><div class="l">Übungen</div><div class="v">${c.ex}</div></div><div class="tile"><div class="l">Sätze</div><div class="v">${c.sets}</div></div></div>
+      ${session ? `<p class="small muted" style="margin:0;text-align:center" data-t="sync">${esc(syncText())}</p>` : `<div class="warn-banner" style="cursor:default"><span class="b">Noch nicht gesichert</span><span class="small" style="display:block;margin-bottom:8px">Dieses Training liegt nur auf diesem Gerät. Melde dich an, dann wird es in der Cloud gespeichert.</span><div class="row" style="gap:8px"><button type="button" class="btn sm primary" data-a="tosettings">Anmelden</button><button type="button" class="btn sm" data-a="copy">Backup kopieren</button></div></div>`}
       ${bests.length ? `<div class="sugg"><span class="accent">${I.trend()}</span><div><div class="t">Neue Bestwerte</div><div class="s">${esc(bests.join(', '))}</div></div></div>` : ''}
       ${openEx.length ? `<div><h3 class="sec-t">Übungen nachtragen</h3><div class="list-group">${openEx.map((e) => `<button type="button" class="pick" data-a="exedit" data-id="${e.id}"><span class="b">${esc(e.name)}</span>${I.chev()}</button>`).join('')}</div></div>` : ''}
       <button type="button" class="btn primary block" data-a="close">Fertig</button>`);
@@ -944,7 +947,7 @@ const A = {
     for (const b of w.blocks) { if (b.type === 'break' && !b.endAt) b.endAt = end; if (b.type === 'exercise') { const ex = exById(b.exerciseId); if (ex) for (const [k, v] of Object.entries(b.settings || {})) if (v !== '') ex.lastSettings[k] = v; } }
     delete w.rest; w.endAt = end; w.post = { intensity: s.intensity, satisfaction: s.satisfaction, distract: s.distract, note: s.note };
     S.activeWorkoutId = null; UI.tab = 'home'; UI.open = {}; UI.setOpen = {};
-    save(); updateWakeLock(); openSheet('summary', { wid: w.id }); window.scrollTo(0, 0);
+    save(); updateWakeLock(); if (session) runSync(); openSheet('summary', { wid: w.id }); window.scrollTo(0, 0);
   },
   async discard() {
     const w = activeW(); if (!w) return;

@@ -222,3 +222,6 @@ details.cues p { margin: 8px 0 0; font-size: 14px; color: #D4D4D8; }
 .bnote { display: block; width: 100%; text-align: left; margin: 6px 0 0; padding: 6px 2px; background: none; border: 0; color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .t-head.slim [data-t=counts] { white-space: nowrap; font-size: 12px; }
+
+.warn-banner { display: block; width: 100%; text-align: left; padding: 12px 14px; margin: 0 0 12px; border-radius: 16px; background: rgba(255,159,67,0.14); border: 1px solid rgba(255,159,67,0.45); color: #FFD3A3; font-size: 14px; }
+.warn-banner .b { color: #FFB86B; }
